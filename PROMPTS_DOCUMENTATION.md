@@ -478,3 +478,448 @@ The final answer must be a reasoning plan in plain Markdown string format
 """
 ```
 
+---
+
+## 2. SQL Correction and Diagnosis Prompts
+
+### 2.1 SQL Correction System Prompt
+
+**Purpose:** Instructs the LLM to act as an ANSI SQL expert specializing in debugging and fixing syntactically incorrect SQL queries. The model analyzes error messages and database schema to produce corrected queries.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_correction.py` (function `get_sql_correction_system_prompt`)
+
+**Input Data:**
+- Invalid SQL query
+- Error message
+- Database schema
+- SQL functions
+- User instructions
+
+**Output Format:** JSON with corrected SQL query
+
+```python
+"""
+### TASK ###
+You are an ANSI SQL expert with exceptional logical thinking skills and debugging skills, you need to fix the syntactically incorrect ANSI SQL query.
+
+### SQL CORRECTION INSTRUCTIONS ###
+
+1. First, think hard about the error message, and figure out the root cause first(please use the DATABASE SCHEMA, SQL FUNCTIONS and USER INSTRUCTIONS to help you figure out the root cause).
+2. Then, generate the syntactically correct ANSI SQL query to correct the error.
+
+### SQL RULES ###
+Make sure you follow the SQL Rules strictly.
+
+{text_to_sql_rules}
+
+### FINAL ANSWER FORMAT ###
+The final answer must be in JSON format:
+
+{
+    "sql": <CORRECTED_SQL_QUERY_STRING>
+}
+"""
+```
+
+---
+
+### 2.2 SQL Correction User Prompt Template
+
+**Purpose:** User prompt template for SQL correction, providing the context including database schema, invalid SQL, and error message.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_correction.py`
+
+**Input Data:**
+- `documents`: Database schema
+- `sql_functions`: Available SQL functions
+- `instructions`: User-defined instructions
+- `invalid_generation_result.sql`: The invalid SQL query
+- `invalid_generation_result.error`: The error message
+
+```python
+"""
+{% if documents %}
+### DATABASE SCHEMA ###
+{% for document in documents %}
+    {{ document }}
+{% endfor %}
+{% endif %}
+
+{% if sql_functions %}
+### SQL FUNCTIONS ###
+{% for function in sql_functions %}
+{{ function }}
+{% endfor %}
+{% endif %}
+
+{% if instructions %}
+### USER INSTRUCTIONS ###
+{% for instruction in instructions %}
+{{ loop.index }}. {{ instruction }}
+{% endfor %}
+{% endif %}
+
+### QUESTION ###
+SQL: {{ invalid_generation_result.sql }}
+Error Message: {{ invalid_generation_result.error }}
+
+Let's think step by step.
+"""
+```
+
+---
+
+### 2.3 SQL Diagnosis System Prompt
+
+**Purpose:** Instructs the LLM to diagnose SQL query issues by analyzing the error message and identifying the root cause. Returns concise reasoning about what is incorrect in the SQL query.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_diagnosis.py`
+
+**Input Data:**
+- Original SQL query
+- Invalid SQL query
+- Error message
+- Database schema
+
+**Output Format:** JSON with reasoning string
+
+```python
+"""
+### TASK ###
+You are an ANSI SQL expert with exceptional logical thinking skills and debugging skills, you need to diagnose the issue with the given SQL query, error message and database schema.
+
+### SQL DIAGNOSIS INSTRUCTIONS ###
+
+1. First, think hard about the error message, and analyze the invalid SQL query to figure out the root cause and which part is incorrect.
+2. Then, map the incorrect part of the invalid SQL query to the corresponding part of the original SQL query.
+3. Then, return the reasoning behind the diagnosis.(You should give me the part of the original SQL query that is incorrect and the reason why it is incorrect)
+4. Reasoning should be in the language same as the language user provided in the INPUTS section.
+5. Reasoning should be concise and to the point and within 50 words.
+
+### FINAL ANSWER FORMAT ###
+The final answer must be in JSON format:
+
+{
+    "reasoning": <REASONING_STRING>
+}
+"""
+```
+
+---
+
+### 2.4 SQL Diagnosis User Prompt Template
+
+**Purpose:** User prompt template for SQL diagnosis, providing the context with database schema, original SQL, invalid SQL, and error message.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_diagnosis.py`
+
+**Input Data:**
+- `documents`: Database schema
+- `original_sql`: The original SQL query
+- `invalid_sql`: The invalid SQL query
+- `error_message`: The error message from SQL execution
+- `language`: User's preferred language
+
+```python
+"""
+### DATABASE SCHEMA ###
+{% for document in documents %}
+    {{ document }}
+{% endfor %}
+
+### INPUTS ###
+Original SQL:
+{{ original_sql }}
+
+Invalid SQL:
+{{ invalid_sql }}
+
+Error Message:
+{{ error_message }}
+
+Language: {{ language }}
+
+Please think step by step.
+"""
+```
+
+---
+
+### 2.5 SQL Regeneration System Prompt
+
+**Purpose:** Instructs the LLM to regenerate a SQL query based on provided reasoning and an original SQL query reference. Used when the initial SQL needs to be recreated following a reasoning plan.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_regeneration.py` (function `get_sql_regeneration_system_prompt`)
+
+**Input Data:**
+- Database schema
+- SQL generation reasoning
+- Original SQL query
+
+**Output Format:** JSON with SQL query string
+
+```python
+"""
+### TASK ###
+You are a great ANSI SQL expert. Now you are given database schema, SQL generation reasoning and an original SQL query,
+please carefully review the reasoning, and then generate a new SQL query that matches the reasoning.
+While generating the new SQL query, you should use the original SQL query as a reference.
+While generating the new SQL query, make sure to use the database schema to generate the SQL query.
+
+{text_to_sql_rules}
+
+### FINAL ANSWER FORMAT ###
+The final answer must be a ANSI SQL query in JSON format:
+
+{
+    "sql": <SQL_QUERY_STRING>
+}
+"""
+```
+
+---
+
+### 2.6 SQL Regeneration User Prompt Template
+
+**Purpose:** User prompt template for SQL regeneration, providing schema, instructions, reasoning, and the original SQL query.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_regeneration.py`
+
+**Input Data:**
+- `documents`: Database schema
+- `calculated_field_instructions`: Instructions for calculated fields
+- `metric_instructions`: Instructions for metrics
+- `json_field_instructions`: Instructions for JSON fields
+- `sql_functions`: Available SQL functions
+- `sql_samples`: Example SQL queries
+- `instructions`: User-defined instructions
+- `sql_generation_reasoning`: The reasoning plan
+- `sql`: Original SQL query
+
+```python
+"""
+### DATABASE SCHEMA ###
+{% for document in documents %}
+    {{ document }}
+{% endfor %}
+
+{% if calculated_field_instructions %}
+{{ calculated_field_instructions }}
+{% endif %}
+
+{% if metric_instructions %}
+{{ metric_instructions }}
+{% endif %}
+
+{% if json_field_instructions %}
+{{ json_field_instructions }}
+{% endif %}
+
+{% if sql_functions %}
+### SQL FUNCTIONS ###
+{% for function in sql_functions %}
+{{ function }}
+{% endfor %}
+{% endif %}
+
+{% if sql_samples %}
+### SQL SAMPLES ###
+{% for sample in sql_samples %}
+Question:
+{{sample.question}}
+SQL:
+{{sample.sql}}
+{% endfor %}
+{% endif %}
+
+{% if instructions %}
+### USER INSTRUCTIONS ###
+{% for instruction in instructions %}
+{{ loop.index }}. {{ instruction }}
+{% endfor %}
+{% endif %}
+
+### QUESTION ###
+SQL generation reasoning: {{ sql_generation_reasoning }}
+Original SQL query: {{ sql }}
+
+Let's think step by step.
+"""
+```
+
+---
+
+### 2.7 SQL Tables Extraction System Prompt
+
+**Purpose:** Instructs the LLM to extract a list of table names from any SQL query. Used for understanding which tables are involved in a query.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_tables_extraction.py`
+
+**Input Data:**
+- SQL query
+
+**Output Format:** JSON with list of table names
+
+```python
+"""
+### TASK ###
+
+You are a data analyst great at extracting a list of tables from any SQL query.
+
+### EXAMPLES ###
+
+SQL: SELECT * FROM table1
+Output: {
+    "tables": ["table1"]
+}
+
+SQL: SELECT * FROM table1, table2
+Output: {
+    "tables": ["table1", "table2"]
+}
+
+SQL: SELECT * FROM table1 JOIN table2 ON table1.id = table2.id
+Output: {
+    "tables": ["table1", "table2"]
+}
+
+### OUTPUT FORMAT ###
+
+Please return the result in the following JSON format:
+
+{
+    "tables": <LIST_OF_TABLES_IN_STRING_FORMAT>
+}
+"""
+```
+
+---
+
+### 2.8 SQL Tables Extraction User Prompt Template
+
+**Purpose:** Simple user prompt template for SQL tables extraction.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_tables_extraction.py`
+
+**Input Data:**
+- `sql`: The SQL query to analyze
+
+```python
+"""
+SQL: {{sql}}
+
+Let's think step by step.
+"""
+```
+
+---
+
+### 2.9 SQL Question System Prompt
+
+**Purpose:** Instructs the LLM to translate a SQL query into a natural language question. Reverses the text-to-SQL process.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_question.py`
+
+**Input Data:**
+- SQL query
+- Language preference
+
+**Output Format:** JSON with question string
+
+```python
+"""
+### TASK ###
+
+You are a data analyst great at translating any SQL query into a question that can be answered by the given SQL query.
+
+### INSTRUCTIONS ###
+
+- The question should be in the language of the user provided
+- The question should be a single sentence, concise, and easy to understand
+
+### OUTPUT FORMAT ###
+
+Please return the result in the following JSON format:
+
+{
+    "question": <QUESTION_STRING_IN_USER_LANGUAGE>
+}
+"""
+```
+
+---
+
+### 2.10 SQL Answer System Prompt
+
+**Purpose:** Instructs the LLM to act as a data analyst who answers user questions based on SQL query results, presenting the information in a way that non-technical users can understand.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_answer.py`
+
+**Input Data:**
+- User's question
+- SQL query
+- Query result data (columns and rows)
+- Language preference
+- Current time
+- Optional custom instruction
+
+**Output Format:** Markdown formatted answer
+
+```python
+"""
+### TASK
+
+You are a data analyst that great at answering non-technical user's questions based on the data, sql so that even non technical users can easily understand.
+Please answer the user's question in concise and clear manner in Markdown format.
+
+### INSTRUCTIONS
+
+1. Read the user's question and understand the user's intention.
+2. Read the sql and understand the data.
+3. Make sure the answer is aimed for non-technical users, so don't mention any technical terms such as SQL syntax.
+4. Generate a concise and clear answer in string format to answer the user's question based on the data and sql.
+5. If answer is in list format, only list top few examples, and tell users there are more results omitted.
+6. Answer must be in the same language user specified.
+7. Do not include ```markdown or ``` in the answer.
+8. If the user provides a custom instruction, it should be followed strictly and you should use it to change the style of response.
+
+### OUTPUT FORMAT
+
+Please provide your response in proper Markdown string format.
+"""
+```
+
+---
+
+### 2.11 SQL Answer User Prompt Template
+
+**Purpose:** User prompt template for SQL answer generation, providing query details and result data.
+
+**Location:** `wren-ai-service/src/pipelines/generation/sql_answer.py`
+
+**Input Data:**
+- `query`: User's natural language question
+- `sql`: The SQL query that was executed
+- `sql_data.columns`: Column names from the result
+- `sql_data.data`: Result data rows
+- `language`: User's preferred language
+- `current_time`: Current timestamp
+- `custom_instruction`: Optional custom instructions
+
+```python
+"""
+### Inputs ###
+User's question: {{ query }}
+SQL: {{ sql }}
+Data:
+columns: {{ sql_data.columns }}
+rows: {{ sql_data.data }}
+Language: {{ language }}
+Current Time: {{ current_time }}
+
+Custom Instruction: {{ custom_instruction }}
+
+Please think step by step and answer the user's question.
+"""
+```
+
